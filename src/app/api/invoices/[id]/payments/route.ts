@@ -4,7 +4,7 @@ import { invoices } from "@/db/schema";
 import { ApiError, handleError, json, readJson, requireWorkspace } from "@/lib/api";
 import { getInvoiceView, listLedger } from "@/lib/queries";
 import { recordLedgerEntry } from "@/lib/payments";
-import { parseWith, paymentInput } from "@/lib/validation";
+import { isUuid, parseWith, paymentInput } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function GET(request: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
+    if (!isUuid(id)) throw new ApiError(404, "Invoice not found.");
     const db = getDb();
     const { workspace } = await requireWorkspace(db, request);
     const view = await getInvoiceView(db, workspace.id, id);
@@ -27,6 +28,7 @@ export async function GET(request: Request, ctx: Ctx) {
 export async function POST(request: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
+    if (!isUuid(id)) throw new ApiError(404, "Invoice not found.");
     const db = getDb();
     const { user, workspace } = await requireWorkspace(db, request);
     const [invoice] = await db
@@ -39,6 +41,7 @@ export async function POST(request: Request, ctx: Ctx) {
     try {
       input = parseWith(paymentInput, await readJson(request));
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(400, error instanceof Error ? error.message : "Check the payment fields.");
     }
     const { payment, replayed } = await recordLedgerEntry(db, {

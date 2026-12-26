@@ -41,8 +41,24 @@ export async function listInvoiceViews(db: Database, workspaceId: string, day = 
 }
 
 export async function getInvoiceView(db: Database, workspaceId: string, invoiceId: string, day = todayUtc()): Promise<InvoiceView | null> {
-  const all = await listInvoiceViews(db, workspaceId, day);
-  return all.find((inv) => inv.id === invoiceId) ?? null;
+  // Fetch one invoice and its ledger rows only. Avoid loading the whole workspace for one record.
+  const [row] = await db
+    .select({ invoice: invoices, customerName: customers.name, customerEmail: customers.email })
+    .from(invoices)
+    .innerJoin(customers, eq(customers.id, invoices.customerId))
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.workspaceId, workspaceId)))
+    .limit(1);
+  if (!row) return null;
+  const payments = await db
+    .select({ amountMinor: invoicePayments.amountMinor })
+    .from(invoicePayments)
+    .where(and(eq(invoicePayments.workspaceId, workspaceId), eq(invoicePayments.invoiceId, invoiceId)));
+  return {
+    ...row.invoice,
+    ...summarizeInvoice(row.invoice, payments, day),
+    customerName: row.customerName,
+    customerEmail: row.customerEmail,
+  };
 }
 
 export async function listLedger(db: Database, workspaceId: string, invoiceId: string): Promise<PaymentRow[]> {

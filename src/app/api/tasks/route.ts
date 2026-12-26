@@ -35,6 +35,7 @@ export async function POST(request: Request) {
     try {
       input = parseWith(taskInput, await readJson(request));
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(400, error instanceof Error ? error.message : "Check the task fields.");
     }
     if (input.invoiceId) {

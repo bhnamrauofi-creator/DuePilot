@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { activities, followUpTasks } from "@/db/schema";
 import { ApiError, handleError, json, readJson, requireWorkspace } from "@/lib/api";
-import { parseWith, taskPatch } from "@/lib/validation";
+import { isUuid, parseWith, taskPatch } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ type Ctx = { params: Promise<{ id: string }> };
 export async function PATCH(request: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
+    if (!isUuid(id)) throw new ApiError(404, "Task not found.");
     const db = getDb();
     const { user, workspace } = await requireWorkspace(db, request);
     const [task] = await db
@@ -23,6 +24,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     try {
       input = parseWith(taskPatch, await readJson(request));
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(400, error instanceof Error ? error.message : "Check the task fields.");
     }
     const status = input.status ?? task.status;
@@ -53,6 +55,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
 export async function DELETE(request: Request, ctx: Ctx) {
   try {
     const { id } = await ctx.params;
+    if (!isUuid(id)) throw new ApiError(404, "Task not found.");
     const db = getDb();
     const { user, workspace } = await requireWorkspace(db, request);
     const [task] = await db

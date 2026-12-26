@@ -389,8 +389,12 @@ function DashboardView({
         </div>
         <div className="metric">
           <div className="metric-label">Workspace</div>
-          <div className="metric-value">{dashboard.invoiceCount} invoices</div>
-          <div className="metric-note">{dashboard.customerCount} customers</div>
+          <div className="metric-value">
+            {dashboard.invoiceCount} invoice{dashboard.invoiceCount === 1 ? "" : "s"}
+          </div>
+          <div className="metric-note">
+            {dashboard.customerCount} customer{dashboard.customerCount === 1 ? "" : "s"}
+          </div>
         </div>
       </div>
 

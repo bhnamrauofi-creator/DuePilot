@@ -31,7 +31,7 @@ Quotes or proposals, full accounting, online payments, bank feeds, automatic ema
 
 - Next.js 16.5.3 (App Router), React 19, TypeScript 5.9.
 - Node.js: the container image uses **Node.js 26.15.1 (Active LTS, "Lithium")**. The local workspace runs Node.js 24.22.1 (Maintenance LTS). Liara's NextJS platform currently offers Node 20, 22, and 24 only, so deployment uses Liara's **Docker platform** with the official `node:26.15.1-alpine` image. The image tag exists on Docker Hub (checked 26 December 2026). The Docker image was not built locally because Docker is not available in this workspace.
-- PostgreSQL 16-compatible SQL (tested with PGlite's PostgreSQL engine; Liara supports PostgreSQL 13–18). Use PostgreSQL 16.14 or 17.10 on Liara.
+- PostgreSQL 16/17-compatible SQL. Verified against **real PostgreSQL 17.10** (via `embedded-postgres`) and against PGlite. Liara supports PostgreSQL 13–18. Use PostgreSQL 16.14 or 17.10 on Liara.
 - Drizzle ORM 0.45.4 with versioned SQL migrations in `drizzle/`.
 - Better Auth 1.7.32 with the Drizzle adapter and `pg`.
 - Vitest 5.1.2 for unit and API integration tests.
@@ -51,6 +51,8 @@ npm run dev
 Open `http://localhost:3000`.
 
 Generate a secret with `openssl rand -base64 32`.
+
+No Docker is needed for local testing. `npm run dev` and `npm run db:migrate` work with any local PostgreSQL 16/17. For a local server without Docker, `node scripts/local-postgres.mjs` starts PostgreSQL 17.10 on `127.0.0.1:55432` with data in `.local/pgdata` and prints a `DATABASE_URL`. The `embedded-postgres` package is a devDependency for this purpose; if npm blocks its postinstall script, run `node node_modules/@embedded-postgres/linux-x64/scripts/hydrate-symlinks.js` once.
 
 ### Environment variables
 
@@ -75,7 +77,7 @@ No email provider variables exist yet. See "Launch blockers".
 | `npm run start` | Applies pending migrations with `scripts/migrate.mjs`, then starts Next.js. |
 | `npm run lint` | ESLint (Next.js core-web-vitals + TypeScript rules). |
 | `npm run typecheck` | TypeScript check with `tsc --noEmit`. |
-| `npm test` | Vitest unit tests and API integration tests. |
+| `npm test` | Vitest unit tests, PGlite API tests, and real PostgreSQL integration tests. |
 | `npm run db:migrate` | Applies pending SQL migrations from `drizzle/`. |
 | `npm run db:generate` | Generates a new SQL migration from `src/db/schema.ts` after a schema change. |
 
@@ -144,11 +146,20 @@ npm test
 Test files:
 
 - `tests/ledger.test.ts`: balance and overdue calculations, currency separation, template rendering, mailto building, append-only validation rules.
-- `tests/api.test.ts`: auth sign-up/sign-in/401, customer and invoice CRUD and validation, full/partial payments, reversals and corrections, duplicate idempotency keys, concurrent duplicate requests, concurrent different payments that would overdraw, database triggers blocking updates/deletes, overdue tracking, follow-up tasks, activity history, templates, workspace isolation, dashboard currency separation, export, and health check.
+- `tests/api.test.ts`: auth sign-up/sign-in/401, customer and invoice CRUD and validation, full/partial payments, reversals and corrections, duplicate idempotency keys, concurrent duplicate requests, concurrent different payments that would overdraw, database triggers blocking updates/deletes, overdue tracking, follow-up tasks, activity history, templates, workspace isolation, dashboard currency separation, export, health check, malformed IDs, and oversized/malformed JSON.
+- `tests/postgres.integration.test.ts`: starts a real PostgreSQL 17.10 server, runs the Drizzle migrations (and runs them again to prove idempotency), starts the production Next.js server with a real `DATABASE_URL`, and tests auth/sessions/cookies, customer/invoice flows, partial/full payments, reversals/corrections, idempotency, true concurrent overdraw and duplicate requests, append-only triggers, workspace isolation, templates, tasks, activity, currency separation, export, malformed IDs, and restart without data duplication.
 
-The API tests call the real route handlers and Better Auth handler against an in-process **PGlite** database (PostgreSQL compiled to WebAssembly) with the same migration SQL. They do not use the production `pg` driver, a real PostgreSQL server, Liara, or a browser. Those layers are untested. The test database is not the production database.
+The API tests use an in-process **PGlite** database (PostgreSQL compiled to WebAssembly) with the same migration SQL. The PostgreSQL integration test uses the real `pg` driver and a real PostgreSQL 17.10 server (not PGlite). Neither test uses Liara. The test databases are not production databases.
 
-**No browser/Playwright test was run. The UI was not viewed in a browser during Phase 1.** The production build succeeded and static pages were generated.
+### Phase 1.5 validation (26 December 2026)
+
+- `npm test`: **44 tests passed** (22 API/PGlite, 15 ledger unit, 7 real PostgreSQL 17.10 integration).
+- `npm run lint`, `npm run typecheck`, `npm run build`: passed.
+- Browser audit with Playwright (Chromium) against a local production server and real PostgreSQL: landing, sign-up, login, logout, invalid login, session persistence, unauthorized redirect, dashboard empty/populated, customers (create/edit/delete blocked with invoices), invoices (create, overdue, partial/full payments, reversals, corrections), follow-ups (create/done/reopen/filter), activity, templates (copy + mailto), export, desktop and mobile layouts. Screenshots are in `screenshots/`.
+- Bugs fixed from the audit: fast sign-up/login submits before hydration could send the password in the query string (fixed by disabling the submit button until hydrated and using `method="post"`); the mobile dashboard overflowed horizontally by 5 px (fixed with `minmax(0, 1fr)` grid tracks); pluralization (`1 invoice`, `1 customer`); malformed non-UUID IDs returned 500 on PostgreSQL (now 404/400); oversized JSON returned 400 on some routes (now 413); malformed JSON returns 400.
+- Security hardening: production CSP and HSTS headers, sanitized error logging, 64 KB JSON body limit, pool error listener, generic invalid-login error. Live checks: cross-origin auth POST returns 403 `INVALID_ORIGIN`; unauthenticated APIs return 401; 70 KB body returns 413. `npm audit` reports 4 moderate advisories from `esbuild` through the dev-only `drizzle-kit` toolchain; no production runtime advisory was found. Better Auth's built-in rate limiter returned 429 during repeated sign-ups.
+- Production artifact check: the standalone output (`.next/standalone`, static files, migrations, `drizzle-orm`) ran with real PostgreSQL on a pruned, non-root filesystem layout (47 MB), served `/api/health` and sign-in, and exited cleanly on SIGTERM. `scripts/perf-bench.mjs` measured, on a local production server with 100 customers, 500 invoices and 1,000 ledger entries: dashboard median 10.5 ms, invoice list 17.7 ms, invoice ledger 5.3 ms, export 67 ms.
+- **Docker is not installed in this workspace**, so the Dockerfile was not built or run as a container. Docker Hub has the `node:26.15.1-alpine` tag (HTTP 200).
 
 ## Liara deployment preparation
 
@@ -167,7 +178,7 @@ Summary:
 1. Liara account, verification, app, database, and API token do not exist yet. Deployment needs owner approval and secrets.
 2. No email provider. Email verification and password reset delivery do not work.
 3. Database backups need a paid Liara Silver (or higher) database bundle. Bronze has no backup.
-4. The Docker image has not been built or run, and the app has not run against a real PostgreSQL server or Liara.
-5. The UI has not been checked in a browser.
-6. Custom domain and SSL were not configured. The default `liara.run` address does not need a purchased domain.
-7. Performance and reachability of an Iran-hosted app for customers in the United States, United Kingdom, Canada, and Australia are untested. This is a product risk, not a code issue.
+4. The Docker image has not been built or run as a container, and nothing has run on Liara. The standalone production bundle was run locally against real PostgreSQL 17.10.
+5. Custom domain and SSL were not configured. The default `liara.run` address does not need a purchased domain.
+6. Performance and reachability of an Iran-hosted app for customers in the United States, United Kingdom, Canada, and Australia are untested. This is a product risk, not a code issue.
+7. Custom-domain email deliverability and the chosen email provider must be tested before launch. See `docs/liara-deployment.md` for options (Liara Email free tier: 100 emails/month, 10/day; paid plans; third-party providers were not confirmed eligible for an Iran-based operator).

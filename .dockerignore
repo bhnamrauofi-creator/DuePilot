@@ -9,4 +9,9 @@ coverage
 tests
 docs
 README.md
+.local
+screenshots
+cache
+*.tsbuildinfo
+AGENTS.md
 *.log

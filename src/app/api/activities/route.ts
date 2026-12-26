@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { activities, customers, invoices } from "@/db/schema";
 import { ApiError, handleError, json, readJson, requireWorkspace } from "@/lib/api";
-import { activityInput, parseWith } from "@/lib/validation";
+import { activityInput, isUuid, parseWith } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +12,7 @@ export async function GET(request: Request) {
     const { workspace } = await requireWorkspace(db, request);
     const url = new URL(request.url);
     const invoiceId = url.searchParams.get("invoiceId");
+    if (invoiceId && !isUuid(invoiceId)) throw new ApiError(400, "Invalid invoice id.");
     const where = invoiceId
       ? and(eq(activities.workspaceId, workspace.id), eq(activities.invoiceId, invoiceId))
       : eq(activities.workspaceId, workspace.id);
@@ -30,6 +31,7 @@ export async function POST(request: Request) {
     try {
       input = parseWith(activityInput, await readJson(request));
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(400, error instanceof Error ? error.message : "Check the note fields.");
     }
     if (input.invoiceId) {

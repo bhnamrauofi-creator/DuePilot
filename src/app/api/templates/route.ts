@@ -4,6 +4,7 @@ import { reminderTemplates } from "@/db/schema";
 import { ApiError, handleError, json, requireWorkspace } from "@/lib/api";
 import { getInvoiceView } from "@/lib/queries";
 import { buildMailto, renderTemplate } from "@/lib/templates";
+import { isUuid } from "@/lib/validation";
 import { todayUtc } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,7 @@ export async function GET(request: Request) {
     if (!invoiceId) {
       return json({ templates });
     }
+    if (!isUuid(invoiceId)) throw new ApiError(400, "Invalid invoice id.");
     const invoice = await getInvoiceView(db, workspace.id, invoiceId);
     if (!invoice) throw new ApiError(404, "Invoice not found.");
     const today = todayUtc();

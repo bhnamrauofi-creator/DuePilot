@@ -56,8 +56,8 @@ Prices can change. Confirm in the console before purchase.
 
 ## 5. Files prepared in the repository
 
-- `Dockerfile`: Node 26.15.1 Active LTS, installs dependencies with `npm ci`, builds, runs `npm run start` (migrate, then `next start` on port 3000). Uses Alpine; installs `libc6-compat`.
-- `.dockerignore`: keeps `node_modules`, `.next`, `.git`, `.env*`, tests, and docs out of the image build.
+- `Dockerfile`: multi-stage Node 26.15.1 Active LTS. The builder runs `npm ci` and `npm run build`. The runner copies only the Next.js standalone output, static assets, migrations, `scripts/`, and `drizzle-orm` (needed by the migration script), runs as the non-root `node` user, applies migrations, then execs `node server.js` on port 3000 (`PORT`/`HOSTNAME` configurable). Uses Alpine with `libc6-compat`.
+- `.dockerignore`: keeps `node_modules`, `.next`, `.git`, `.env*`, tests, docs, `.local`, `screenshots`, cache files, and logs out of the image build.
 - `liara.json`: app name `duepilot`, platform `docker`, port `3000`, build location `germany`, no disks.
 - `scripts/migrate.mjs`: Drizzle migration runner using `DATABASE_URL`. Also exposed as `npm run db:migrate`.
 - `.env.example`: list of required variables (no real secrets).
@@ -131,3 +131,50 @@ The Agent must not run these until the owner approves and provides the secret. D
 - Application reachability and latency from target customer markets.
 - Browser rendering and interaction of the UI.
 - Backup/restore, rollback, SSL, custom domain, and monitoring in the console.
+
+## 10. Phase 1.5 validation update (26 December 2026)
+
+- Real PostgreSQL 17.10 integration: **7/7 tests passed** (`npx vitest run tests/postgres.integration.test.ts`), including migrations run twice, production server with real `DATABASE_URL`, auth/sessions/cookies, payments/reversals/corrections, concurrent overdraw and duplicate prevention, append-only triggers, workspace isolation, currency separation, export, malformed IDs, and server restart without duplicate data.
+- Full test suite: **44 passed** (`npm test`); lint, typecheck, and production build passed.
+- Browser UI audit: complete user journey inspected on desktop (1366 px) and mobile (390 px) against the local production server with real PostgreSQL. Screenshots in `screenshots/`. Fixed: pre-hydration form submit that exposed the password in the URL, 5 px mobile dashboard overflow, pluralization, non-UUID 500s on PostgreSQL, and 413 handling for oversized JSON.
+- Security: production CSP and HSTS added; 64 KB JSON limit; sanitized error logs; generic invalid-login error; cross-origin auth request returned 403 `INVALID_ORIGIN`; live 70 KB request returned 413. `npm audit`: 4 moderate advisories through dev-only `drizzle-kit`/`esbuild`, none in the production runtime.
+- Docker: still not available in the workspace, so no image build/run was performed. The Dockerfile is now multi-stage and uses the Next.js standalone output under the non-root `node` user. A local standalone layout of **47 MB** with only runtime files and `drizzle-orm` (for migrations) started, migrated, served `/api/health` and sign-in, and exited cleanly on SIGTERM. The old single-stage `next start` layout needed 437 MB of `node_modules` and warned about standalone output.
+
+## 11. Authentication email and account recovery options (checked 26 December 2026)
+
+Current behavior:
+
+- Registration creates an account and signs the user in immediately. `requireEmailVerification` is `false`, so unverified accounts can log in.
+- Password reset is not implemented. `POST /api/auth/request-password-reset` returns HTTP 400 `{"message":"Reset password isn't enabled","code":"RESET_PASSWORD_DISABLED"}`. There is no forgot-password page.
+- No verification or reset emails are sent. No email provider is connected. This remains a launch blocker.
+
+Options for an Iran-based operator (no provider activated):
+
+- **Liara Email** (same vendor, Iran-eligible with a verified Liara account): SMTP included; free tier "کهربا" 100 emails/month (10/day, 1 address); paid "اوپال" listed at 589,000 toman/month on <https://liara.ir/products/email> and 1,475,000 toman/month on <https://liara.ir/pricing/> (pricing pages disagree; confirm in console). Good first candidate because billing and account fit the existing Liara setup. Deliverability from Iran-hosted mail to US/UK/Canada/Australia inboxes is not verified and must be tested with real messages before launch.
+- **Resend** (free 3,000 emails/month, 100/day), **Brevo** (free 300/day), and similar foreign providers: attractive free tiers, but eligibility of an Iran-based individual (sanctions, restricted-country terms) and payment/verification from Iran were **not verified**. Do not activate without checking the provider's terms and confirming signup and domain verification from Iran.
+- **Parspack / other Iranian SMTP providers**: technically available locally, but pricing, limits, and deliverability were not verified for this audit.
+- Self-hosted SMTP is not recommended: IP reputation and deliverability to target markets would be poor and operationally risky.
+
+The owner must choose a provider, verify sending domain records (SPF/DKIM/DMARC), and test both verification and reset emails before authentication can be called production-ready.
+
+## 12. Hosting alternatives (reviewed, nothing provisioned)
+
+| Option | Iran-individual eligibility | Runtime / DB | Docker / automation | Monthly cost (official pages, 26 Dec 2026) | Assessment |
+| --- | --- | --- | --- | --- | --- |
+| **Liara Docker + PostgreSQL** (recommended) | Yes, with Iranian national code + mobile verification | Iran; PG 13–18 | Dockerfile; CLI/API with token | App Earth 750,000 + DB Earth 750,000 = **1,500,000 toman/month** minimum; Mars app 1,300,000 if 0.5 GB is tight; backup-capable DB bundle price not public | Best fit: managed DB, backups/rollback via API, same account as Liara Email. Verify backups and real resource use. |
+| Liara PaaS (NextJS) + PostgreSQL | Same as above | Iran; Node 20/22/24 only | Git deploy; no Docker | Similar platform + DB pricing | Possible with Node 24 (Maintenance LTS) if the project meets the NextJS platform's `create-next-app` requirement; Docker chosen to keep Node 26 Active LTS. |
+| Parspack PaaS + managed PostgreSQL | Iranian provider; account eligibility for individuals not fully checked | Iran (also Europe location advertised) | Docker/Docker Compose, Git deploy | Resource-based: 288,000 toman/month per vCore, 360,000 per GB RAM, 18,000 per GB SSD, 21,600 per GB backup (Iran); managed DB price needs console quote | Credible second domestic option. More pricing uncertainty and DB pricing not verified. |
+| Other Iranian PaaS (e.g. Gereh, Chabokan, Parspack PaaS) | Likely Iran-eligible; not verified | Iran | Docker/Git | Gereh advertises from 349,000 toman/month with managed PostgreSQL and daily backups; not independently verified | Worth a quote if Liara costs or limits block launch. Needs due diligence. |
+| **ArvanCloud** | Iran-based, but **not recommended** | Iran/edge | Yes | Hourly calculator | **OFAC SDN since 2 June 2023** (EO 13846, secondary sanctions) and UK-listed since 15 September 2023. Using it adds sanctions and banking exposure for an operator serving US/UK/Canada/Australia customers. Do not select without legal advice. |
+| Foreign clouds (Cloudflare, Netlify, Hetzner, AWS, etc.) | Not eligible for an Iran-based individual under their sanctions/terms | Outside Iran | Yes | Varies | Not a legal/practical path for this operator; also would move customer data outside Iran. |
+
+Recommendation: keep **Liara Docker platform + PostgreSQL 17.10 (or 16.14) in one private network**, build location `germany`, with a backup-capable database bundle. Budget **1,500,000–2,050,000 toman/month** before the backup bundle, email, and domain. Add Liara Email free tier for initial verification/reset testing; upgrade to a paid tier when volume exceeds 100 emails/month. The exact Silver backup price and email-plan price must be confirmed in the Liara console.
+
+## 13. Still not verified
+
+- Docker image build and container run (no Docker runtime in the workspace).
+- Any Liara API/CLI call against an account, account registration, provisioning, or payment.
+- Real PostgreSQL on Liara, private-network connection, and migrations on Liara.
+- Application reachability and latency from target customer markets.
+- Backup/restore, rollback, SSL, custom domain, and monitoring in the Liara console.
+- Real email delivery (verification and password reset) with any provider.

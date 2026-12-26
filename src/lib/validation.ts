@@ -14,6 +14,12 @@ export const optionalText = (max: number) => z.string().trim().max(max).optional
 
 export const isoDate = z.string().refine(isIsoDate, "Use a YYYY-MM-DD date.");
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
 export const currencyCode = z
   .string()
   .trim()

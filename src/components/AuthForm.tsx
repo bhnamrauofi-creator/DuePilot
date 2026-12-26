@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -12,6 +12,14 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Keep the native form from submitting before React hydration.
+  // An earlier build sent the password in the URL query string if the user clicked very fast.
+  // Server snapshot is false; after hydration the client snapshot is true.
+  const hydrated = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -42,7 +50,7 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
   }
 
   return (
-    <form onSubmit={onSubmit} noValidate>
+    <form onSubmit={onSubmit} method="post" noValidate>
       {error ? <div className="error-box" role="alert">{error}</div> : null}
       {isSignUp ? (
         <div className="field">
@@ -75,9 +83,14 @@ export function AuthForm({ mode }: { mode: "sign-in" | "sign-up" }) {
           onChange={(e) => setPassword(e.target.value)}
         />
       </div>
-      <button className="btn" type="submit" disabled={busy} style={{ width: "100%" }}>
-        {busy ? "Please wait…" : isSignUp ? "Create account" : "Sign in"}
+      <button className="btn" type="submit" disabled={busy || !hydrated} style={{ width: "100%" }}>
+        {busy ? "Please wait…" : !hydrated ? "Loading…" : isSignUp ? "Create account" : "Sign in"}
       </button>
+      <noscript>
+        <p className="small muted" style={{ marginTop: "0.75rem" }}>
+          JavaScript is required to sign in to DuePilot.
+        </p>
+      </noscript>
       <p className="small muted" style={{ marginTop: "0.9rem", textAlign: "center" }}>
         {isSignUp ? (
           <>

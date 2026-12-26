@@ -34,6 +34,7 @@
     "@types/react-dom": "^19.2.0",
     "dotenv": "^17.2.3",
     "drizzle-kit": "^0.31.6",
+    "embedded-postgres": "^17.10.0-beta.17",
     "eslint": "^9.39.0",
     "eslint-config-next": "16.5.3",
     "typescript": "^5.9.3",

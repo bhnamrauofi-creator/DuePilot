@@ -34,6 +34,10 @@ export function getDb(): Database {
       max: Number(process.env.DATABASE_POOL_MAX ?? 5),
       ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined,
     });
+    pool.on("error", (error) => {
+      // Idle client errors must not crash the process. Never log the connection string.
+      console.error(`Database pool error: ${error.name} ${error.message.slice(0, 200)}`);
+    });
     g.__duepilotPool = pool;
     g.__duepilotDb = drizzle(pool, { schema });
   }

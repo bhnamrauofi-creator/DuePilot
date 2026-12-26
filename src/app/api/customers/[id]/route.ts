@@ -2,13 +2,14 @@ import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { activities, customers, invoices } from "@/db/schema";
 import { ApiError, handleError, json, readJson, requireWorkspace } from "@/lib/api";
-import { cleanOptional, customerPatch, parseWith } from "@/lib/validation";
+import { cleanOptional, customerPatch, isUuid, parseWith } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function ownedCustomer(request: Request, id: string) {
+  if (!isUuid(id)) throw new ApiError(404, "Customer not found.");
   const db = getDb();
   const { user, workspace } = await requireWorkspace(db, request);
   const [customer] = await db
@@ -38,6 +39,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     try {
       input = parseWith(customerPatch, await readJson(request));
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(400, error instanceof Error ? error.message : "Check the customer fields.");
     }
     const [updated] = await db

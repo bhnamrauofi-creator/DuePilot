@@ -51,10 +51,21 @@ export async function requireWorkspace(db: Database, request: Request) {
   return { user, workspace };
 }
 
+const MAX_JSON_BYTES = 64 * 1024;
+
 export async function readJson(request: Request): Promise<unknown> {
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > MAX_JSON_BYTES) {
+    throw new ApiError(413, "The request body is too large.", "payload_too_large");
+  }
   try {
-    return await request.json();
-  } catch {
+    const text = await request.text();
+    if (Buffer.byteLength(text, "utf8") > MAX_JSON_BYTES) {
+      throw new ApiError(413, "The request body is too large.", "payload_too_large");
+    }
+    return JSON.parse(text);
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError(400, "The request body must be valid JSON.");
   }
 }
@@ -74,7 +85,13 @@ export function handleError(error: unknown): Response {
   if (pgError?.code === "23503") {
     return Response.json({ error: "This record is still in use and cannot be removed.", code: "in_use" }, { status: 409 });
   }
-  console.error("Unhandled API error:", error);
+  if (pgError?.code === "23514" || pgError?.code === "22P02") {
+    return Response.json({ error: "Some values are not valid.", code: "invalid_input" }, { status: 400 });
+  }
+  // Log only the error type, code, and message. Do not log request bodies, cookies or connection strings.
+  const name = error instanceof Error ? error.name : "UnknownError";
+  const message = error instanceof Error ? error.message.slice(0, 300) : "";
+  console.error(`Unhandled API error: ${name}${pgError?.code ? ` [${pgError.code}]` : ""} ${message}`);
   return Response.json({ error: "Something went wrong on the server.", code: "server_error" }, { status: 500 });
 }
 

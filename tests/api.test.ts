@@ -638,3 +638,59 @@ describe("workspace isolation, dashboard, and export", () => {
     expect(health.status).toBe(200);
   });
 });
+
+describe("hardening and malformed input", () => {
+  it("returns 404 or 400, never 500, for malformed resource ids and query ids", async () => {
+    const { cookie } = await signUp();
+    const bad = "not-a-uuid";
+    const pathCalls: Promise<Response>[] = [
+      invoke(customerRoute.GET as unknown as Handler, req(`/api/customers/${bad}`, { cookie }), { id: bad }),
+      invoke(customerRoute.PATCH as unknown as Handler, req(`/api/customers/${bad}`, { method: "PATCH", cookie, body: { name: "X" } }), { id: bad }),
+      invoke(customerRoute.DELETE as unknown as Handler, req(`/api/customers/${bad}`, { method: "DELETE", cookie }), { id: bad }),
+      invoke(invoiceRoute.GET as unknown as Handler, req(`/api/invoices/${bad}`, { cookie }), { id: bad }),
+      invoke(invoiceRoute.PATCH as unknown as Handler, req(`/api/invoices/${bad}`, { method: "PATCH", cookie, body: { notes: "x" } }), { id: bad }),
+      invoke(invoiceRoute.DELETE as unknown as Handler, req(`/api/invoices/${bad}`, { method: "DELETE", cookie }), { id: bad }),
+      invoke(paymentsRoute.GET as unknown as Handler, req(`/api/invoices/${bad}/payments`, { cookie }), { id: bad }),
+      invoke(
+        paymentsRoute.POST as unknown as Handler,
+        req(`/api/invoices/${bad}/payments`, { method: "POST", cookie, body: { kind: "receipt", amountMinor: 100, idempotencyKey: "key-bad-uuid" } }),
+        { id: bad },
+      ),
+      invoke(taskRoute.PATCH as unknown as Handler, req(`/api/tasks/${bad}`, { method: "PATCH", cookie, body: { status: "done" } }), { id: bad }),
+      invoke(taskRoute.DELETE as unknown as Handler, req(`/api/tasks/${bad}`, { method: "DELETE", cookie }), { id: bad }),
+    ];
+    for (const response of await Promise.all(pathCalls)) {
+      expect(response.status).toBe(404);
+    }
+
+    const badTemplateQuery = await invoke(templatesRoute.GET as unknown as Handler, req(`/api/templates?invoiceId=${bad}`, { cookie }));
+    expect(badTemplateQuery.status).toBe(400);
+    const badActivityQuery = await invoke(activitiesRoute.GET as unknown as Handler, req(`/api/activities?invoiceId=${bad}`, { cookie }));
+    expect(badActivityQuery.status).toBe(400);
+  });
+
+  it("rejects oversized JSON with 413 and malformed JSON with 400", async () => {
+    const { cookie } = await signUp();
+    const huge = JSON.stringify({ name: "x".repeat(70_000) });
+    const tooLarge = await invoke(
+      customersRoute.POST as unknown as Handler,
+      new Request(`${BASE}/api/customers`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json", origin: BASE },
+        body: huge,
+      }),
+    );
+    expect(tooLarge.status).toBe(413);
+    expect(((await tooLarge.json()) as { code: string }).code).toBe("payload_too_large");
+
+    const badJson = await invoke(
+      customersRoute.POST as unknown as Handler,
+      new Request(`${BASE}/api/customers`, {
+        method: "POST",
+        headers: { cookie, "content-type": "application/json", origin: BASE },
+        body: "{",
+      }),
+    );
+    expect(badJson.status).toBe(400);
+  });
+});

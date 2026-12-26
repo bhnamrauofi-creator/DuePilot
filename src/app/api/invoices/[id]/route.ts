@@ -3,13 +3,14 @@ import { getDb } from "@/db";
 import { activities, customers, invoicePayments, invoices } from "@/db/schema";
 import { ApiError, handleError, json, readJson, requireWorkspace } from "@/lib/api";
 import { getInvoiceView, listLedger, listInvoiceViews } from "@/lib/queries";
-import { cleanOptional, invoicePatch, parseWith } from "@/lib/validation";
+import { cleanOptional, invoicePatch, isUuid, parseWith } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function ownedInvoice(request: Request, id: string) {
+  if (!isUuid(id)) throw new ApiError(404, "Invoice not found.");
   const db = getDb();
   const { user, workspace } = await requireWorkspace(db, request);
   const [invoice] = await db
@@ -41,6 +42,7 @@ export async function PATCH(request: Request, ctx: Ctx) {
     try {
       input = parseWith(invoicePatch, await readJson(request));
     } catch (error) {
+      if (error instanceof ApiError) throw error;
       throw new ApiError(400, error instanceof Error ? error.message : "Check the invoice fields.");
     }
     const next = {
